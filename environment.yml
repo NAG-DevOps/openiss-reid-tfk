@@ -1,19 +1,16 @@
-# Packages needed to run the job on GPUs:
-# cudatoolkit=9.0, cudnn=7, tensorflow-gpu==1.12.0
-# If the script doesn't want to run on GPU, comment: - tensorflow==1.12.0
-#
-name: myconda
+# Conda environment for OpenISS Person Re-Identification on SPEED HPC.
+# TensorFlow 2.15 with bundled CUDA 12.2 libraries runs on both CPU and
+# NVIDIA GPU nodes (V100, A2, A100) without loading a CUDA module.
+name: reid-env
 channels:
-- anaconda
-- defaults
+  - defaults
 dependencies:
-- python=3.6.7
-- cudatoolkit=9.0
-- cudnn=7
-- pip:
-  # - tensorflow==1.12.0
-  - tensorflow-gpu==1.12.0
-  - keras==2.2.4
-  - pillow
-  - h5py==2.10.0
-  - numpy==1.16.4
+  - python=3.10
+  - numpy=1.26.4
+  - pip
+  - pip:
+      - tensorflow[and-cuda]==2.15.1
+      - keras==2.15.0
+      - h5py==3.7.0
+      - pillow==12.3.0
+      - scipy==1.10.1
