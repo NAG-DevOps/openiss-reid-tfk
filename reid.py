@@ -24,11 +24,14 @@ from iotool import mkdir_if_missing, check_isfile
 
 
 import os
-os.environ['CUDA_VISIBLE_DEVICES']='0,1'
 
-print('version of tensorflow: {}'.format(tf.VERSION))
+print('version of tensorflow: {}'.format(tf.__version__))
 print('version of keras: {}'.format(keras.__version__))
-print("Num of GPUs available: ", len(tf.test.gpu_device_name()))
+print("Num of GPUs available: ", len(tf.config.list_physical_devices('GPU')))
+
+# Multi-GPU strategy - replace deprecated multi_gpu_model() with MirroredStrategy
+g_strategy = tf.distribute.MirroredStrategy()
+print("Number of GPUs in strategy: ", g_strategy.num_replicas_in_sync)
 
 ''' global variables '''
 # g_data_root  = '/home/h_lai/Documents/dl/reid/triplet/datasets'
@@ -138,7 +141,7 @@ class EpochValCallback(kcb.Callback):
         self.logger.info('training start')
 
     def on_epoch_end(self, epoch, logs):
-        lr = K.eval(self.model.optimizer.lr)
+        lr = K.get_value(self.model.optimizer.learning_rate)
         t_loss = logs.get('loss')
         t_acc = logs.get('id_categorical_accuracy')
         self.logger.info(
@@ -171,7 +174,7 @@ mkdir_if_missing('./checkpoint/')
 check_point = kcb.ModelCheckpoint(
     './checkpoint/weights.{epoch:02d}-{loss:.2f}.h5',
     monitor='loss', save_weights_only=True,
-    save_best_only=False, period=10)
+    save_best_only=False, save_freq=10 * g_steps_per_epoch)
 tensor_board = kcb.TensorBoard(
     log_dir='./logs', batch_size=g_batch_size,
     write_graph=True, update_freq='epoch')
@@ -185,23 +188,25 @@ g_callbacks = [change_lr, check_point, tensor_board, epochval]
 
 
 ''' compile model '''
-g_id_model.compile(optimizer=g_optimizer,
-                   loss=g_loss_factory['categorical_crossentropy'],
-                   metrics=['categorical_accuracy'])
-g_model.compile(optimizer=g_optimizer, loss=g_loss,
-                loss_weights=g_loss_weights,
-                metrics={'id': 'categorical_accuracy'})
+with g_strategy.scope():
+    g_id_model.compile(optimizer=g_optimizer,
+                       loss=g_loss_factory['categorical_crossentropy'],
+                       metrics=['categorical_accuracy'])
+    g_model.compile(optimizer=g_optimizer, loss=g_loss,
+                    loss_weights=g_loss_weights,
+                    metrics={'id': 'categorical_accuracy'})
 
 
 # #################################################################################
 
 def train_only_id_loss(weight_path):
     print('[reid] only id loss training ...')
-    g_id_model.fit_generator(
-        g_datagen.flow(),
-        steps_per_epoch=g_steps_per_epoch,
-        epochs=g_epochs, verbose=1, callbacks=g_callbacks
-    )
+    with g_strategy.scope():
+        g_id_model.fit_generator(
+            g_datagen.flow(),
+            steps_per_epoch=g_steps_per_epoch,
+            epochs=g_epochs, verbose=1, callbacks=g_callbacks
+        )
     g_id_model.save_weights(weight_path)
 
     print('[reid] benchmark ...')
@@ -211,11 +216,12 @@ def train_only_id_loss(weight_path):
 
 def train_and_test(weight_path):
     print('[reid] training ...')
-    g_model.fit_generator(
-        g_datagen.flow(),
-        steps_per_epoch=g_steps_per_epoch,
-        epochs=g_epochs, verbose=1, callbacks=g_callbacks
-    )
+    with g_strategy.scope():
+        g_model.fit_generator(
+            g_datagen.flow(),
+            steps_per_epoch=g_steps_per_epoch,
+            epochs=g_epochs, verbose=1, callbacks=g_callbacks
+        )
     g_model.save_weights(weight_path)
 
     print('[reid] benchmark ...')
@@ -223,11 +229,12 @@ def train_and_test(weight_path):
     e.compute()
 
 def train(target_model, save_weight_path):
-    target_model.fit_generator(
-        g_datagen.flow(),
-        steps_per_epoch=g_steps_per_epoch,
-        epochs=g_epochs, verbose=1, callbacks=g_callbacks
-    )
+    with g_strategy.scope():
+        target_model.fit_generator(
+            g_datagen.flow(),
+            steps_per_epoch=g_steps_per_epoch,
+            epochs=g_epochs, verbose=1, callbacks=g_callbacks
+        )
     target_model.save_weights(save_weight_path)
 
 def test(load_weight_path):
